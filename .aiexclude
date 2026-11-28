@@ -1,0 +1,24 @@
+gitignore
+# Segredos e variáveis de ambiente
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.cert
+secrets/
+
+# Dumps, backups e dados reais
+*.sql
+!drizzle/*.sql
+*.dump
+*.csv
+*.xlsx
+
+# Dependências e artefatos de build
+node_modules/
+.next/
+out/
+build/
+coverage/
