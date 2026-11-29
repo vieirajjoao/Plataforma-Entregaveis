@@ -1,6 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ForbiddenError, NotFoundError, type SessionActor } from '@/src/core/auth';
+import {
+  DomainError,
+  ForbiddenError,
+  NotFoundError,
+  UnauthorizedError,
+  ValidationError,
+  type SessionActor,
+} from '@/src/core/auth';
 import type { anexos, atividades, matriculas, submissoes, turmas } from '@/src/core/db/schemas';
+
+vi.mock('@/src/core/storage', async () => {
+  const actual = await vi.importActual<typeof import('@/src/core/storage')>('@/src/core/storage');
+  return {
+    ...actual,
+    criarUrlUploadAssinada: vi.fn(),
+    criarUrlDownloadAssinada: vi.fn(),
+    removerArquivoStorage: vi.fn(),
+  };
+});
 
 vi.mock('./repository', () => ({
   atualizarRevisaoSubmissao: vi.fn(),
@@ -32,6 +49,11 @@ vi.mock('@/src/modules/auditoria/service', () => ({
   registrarAuditoria: vi.fn(),
 }));
 
+import {
+  criarUrlDownloadAssinada,
+  criarUrlUploadAssinada,
+  removerArquivoStorage,
+} from '@/src/core/storage';
 import { buscarAtividadePorId } from '@/src/modules/atividades/repository';
 import { registrarAuditoria } from '@/src/modules/auditoria/service';
 import { buscarMatriculaAtiva } from '@/src/modules/matriculas/repository';
@@ -49,9 +71,11 @@ import {
 import {
   enviarOuEditarSubmissao,
   exigirAcessoLeituraAnexo,
+  obterUrlDownloadAnexo,
   registrarAnexoNaSubmissao,
   removerAnexoDaSubmissao,
   revisarSubmissao,
+  solicitarUploadAnexo,
 } from './service';
 
 type AtividadeRow = typeof atividades.$inferSelect;
@@ -423,11 +447,129 @@ describe('modules/submissoes/service', () => {
     });
   });
 
+  describe('solicitarUploadAnexo', () => {
+    const payloadUploadValido = {
+      submissaoId: SUBMISSAO_ID,
+      nomeOriginal: 'Relatório Final.pdf',
+      mimeType: 'application/pdf',
+      tamanhoBytes: 4096,
+    };
+
+    it('exige autenticação e permissão de aluno (RBAC)', async () => {
+      const professor = criarAtor({ id: PROF_ID, role: 'professor' });
+
+      await expect(solicitarUploadAnexo(null, payloadUploadValido)).rejects.toThrow(
+        UnauthorizedError
+      );
+      await expect(solicitarUploadAnexo(professor, payloadUploadValido)).rejects.toThrow(
+        ForbiddenError
+      );
+      expect(criarUrlUploadAssinada).not.toHaveBeenCalled();
+    });
+
+    it('rejeita MIME não permitido ou tamanho inválido com ValidationError', async () => {
+      const aluno = criarAtor({ id: ALUNO_ID, role: 'aluno' });
+
+      await expect(
+        solicitarUploadAnexo(aluno, {
+          ...payloadUploadValido,
+          mimeType: 'application/x-msdownload',
+        })
+      ).rejects.toThrow(ValidationError);
+
+      await expect(
+        solicitarUploadAnexo(aluno, {
+          ...payloadUploadValido,
+          tamanhoBytes: 25 * 1024 * 1024 + 1,
+        })
+      ).rejects.toThrow(ValidationError);
+
+      await expect(
+        solicitarUploadAnexo(aluno, {
+          ...payloadUploadValido,
+          tamanhoBytes: 0,
+        })
+      ).rejects.toThrow(ValidationError);
+
+      expect(buscarSubmissaoPorId).not.toHaveBeenCalled();
+      expect(criarUrlUploadAssinada).not.toHaveBeenCalled();
+    });
+
+    it('bloqueia quando submissão pertence a outro aluno com ForbiddenError', async () => {
+      const outroAluno = criarAtor({ id: OUTRO_ALUNO_ID, role: 'aluno' });
+      vi.mocked(buscarSubmissaoPorId).mockResolvedValue(
+        criarSubmissaoRow({ alunoId: ALUNO_ID, status: 'enviada' })
+      );
+
+      await expect(solicitarUploadAnexo(outroAluno, payloadUploadValido)).rejects.toThrow(
+        ForbiddenError
+      );
+      expect(criarUrlUploadAssinada).not.toHaveBeenCalled();
+    });
+
+    it('bloqueia quando submissão já está recebida com ForbiddenError', async () => {
+      const aluno = criarAtor({ id: ALUNO_ID, role: 'aluno' });
+      vi.mocked(buscarSubmissaoPorId).mockResolvedValue(
+        criarSubmissaoRow({ alunoId: ALUNO_ID, status: 'recebida' })
+      );
+
+      await expect(solicitarUploadAnexo(aluno, payloadUploadValido)).rejects.toThrow(
+        ForbiddenError
+      );
+      expect(criarUrlUploadAssinada).not.toHaveBeenCalled();
+    });
+
+    it('bloqueia quando atividade está encerrada mesmo com submissão em ajustes_solicitados', async () => {
+      const aluno = criarAtor({ id: ALUNO_ID, role: 'aluno' });
+      vi.mocked(buscarSubmissaoPorId).mockResolvedValue(
+        criarSubmissaoRow({ alunoId: ALUNO_ID, status: 'ajustes_solicitados' })
+      );
+      vi.mocked(buscarAtividadePorId).mockResolvedValue(
+        criarAtividadeRow({ status: 'encerrada' })
+      );
+
+      await expect(solicitarUploadAnexo(aluno, payloadUploadValido)).rejects.toThrow(
+        ForbiddenError
+      );
+      expect(criarUrlUploadAssinada).not.toHaveBeenCalled();
+    });
+
+    it('gera storageKey no escopo da turma/atividade/aluno e retorna URL assinada no caminho feliz', async () => {
+      const aluno = criarAtor({ id: ALUNO_ID, role: 'aluno' });
+      const prefixoEsperado = `turmas/${TURMA_ID}/atividades/${ATIVIDADE_ID}/alunos/${ALUNO_ID}/`;
+
+      vi.mocked(buscarSubmissaoPorId).mockResolvedValue(
+        criarSubmissaoRow({ alunoId: ALUNO_ID, status: 'enviada' })
+      );
+      vi.mocked(buscarAtividadePorId).mockResolvedValue(criarAtividadeRow());
+      vi.mocked(criarUrlUploadAssinada).mockImplementation(async (storageKey) => ({
+        storageKey,
+        signedUrl: `https://storage.local/upload/${storageKey}`,
+        token: 'upload-token-123',
+      }));
+
+      const resultado = await solicitarUploadAnexo(aluno, payloadUploadValido);
+
+      expect(criarUrlUploadAssinada).toHaveBeenCalledTimes(1);
+      const chaveGerada = vi.mocked(criarUrlUploadAssinada).mock.calls[0]?.[0];
+      expect(chaveGerada).toBeDefined();
+      expect(chaveGerada?.startsWith(prefixoEsperado)).toBe(true);
+      expect(chaveGerada?.endsWith('-Relatorio_Final.pdf')).toBe(true);
+      expect(resultado).toEqual({
+        storageKey: chaveGerada,
+        signedUrl: `https://storage.local/upload/${chaveGerada}`,
+        token: 'upload-token-123',
+      });
+    });
+  });
+
   describe('registrarAnexoNaSubmissao e removerAnexoDaSubmissao', () => {
+    const STORAGE_KEY_VALIDA = `turmas/${TURMA_ID}/atividades/${ATIVIDADE_ID}/alunos/${ALUNO_ID}/uuid-trabalho.pdf`;
+
     const payloadAnexoValido = {
       submissaoId: SUBMISSAO_ID,
       nomeOriginal: 'trabalho.pdf',
-      storageKey: 'turmas/1/submissoes/3/trabalho.pdf',
+      storageKey: STORAGE_KEY_VALIDA,
       mimeType: 'application/pdf',
       tamanhoBytes: 2048,
     };
@@ -466,20 +608,59 @@ describe('modules/submissoes/service', () => {
       expect(inserirAnexo).not.toHaveBeenCalled();
     });
 
-    it('permite registrarAnexoNaSubmissao para o próprio aluno quando status é editável', async () => {
+    it('rejeita storageKey fora do prefixo da turma/atividade/aluno com ForbiddenError', async () => {
       const aluno = criarAtor({ id: ALUNO_ID, role: 'aluno' });
-      const anexoCriado = criarAnexoRow();
+      vi.mocked(buscarSubmissaoPorId).mockResolvedValue(
+        criarSubmissaoRow({ alunoId: ALUNO_ID, status: 'enviada' })
+      );
+      vi.mocked(buscarAtividadePorId).mockResolvedValue(criarAtividadeRow());
+
+      await expect(
+        registrarAnexoNaSubmissao(aluno, {
+          ...payloadAnexoValido,
+          storageKey: `turmas/${TURMA_ID}/atividades/${ATIVIDADE_ID}/alunos/${OUTRO_ALUNO_ID}/trabalho.pdf`,
+        })
+      ).rejects.toThrow(ForbiddenError);
+
+      expect(inserirAnexo).not.toHaveBeenCalled();
+    });
+
+    it('rejeita storageKey contendo path traversal (..) com ForbiddenError', async () => {
+      const aluno = criarAtor({ id: ALUNO_ID, role: 'aluno' });
+      vi.mocked(buscarSubmissaoPorId).mockResolvedValue(
+        criarSubmissaoRow({ alunoId: ALUNO_ID, status: 'enviada' })
+      );
+      vi.mocked(buscarAtividadePorId).mockResolvedValue(criarAtividadeRow());
+
+      await expect(
+        registrarAnexoNaSubmissao(aluno, {
+          ...payloadAnexoValido,
+          storageKey: `turmas/${TURMA_ID}/atividades/${ATIVIDADE_ID}/alunos/${ALUNO_ID}/../${OUTRO_ALUNO_ID}/trabalho.pdf`,
+        })
+      ).rejects.toThrow(ForbiddenError);
+
+      expect(inserirAnexo).not.toHaveBeenCalled();
+    });
+
+    it('permite registrarAnexoNaSubmissao para o próprio aluno normalizando mimeType para minúscula', async () => {
+      const aluno = criarAtor({ id: ALUNO_ID, role: 'aluno' });
+      const anexoCriado = criarAnexoRow({ storageKey: STORAGE_KEY_VALIDA });
 
       vi.mocked(buscarSubmissaoPorId).mockResolvedValue(
         criarSubmissaoRow({ alunoId: ALUNO_ID, status: 'enviada' })
       );
+      vi.mocked(buscarAtividadePorId).mockResolvedValue(criarAtividadeRow());
       vi.mocked(inserirAnexo).mockResolvedValue(anexoCriado);
 
-      const resultado = await registrarAnexoNaSubmissao(aluno, payloadAnexoValido);
+      const resultado = await registrarAnexoNaSubmissao(aluno, {
+        ...payloadAnexoValido,
+        mimeType: 'APPLICATION/PDF',
+      });
 
       expect(resultado).toEqual(anexoCriado);
       expect(inserirAnexo).toHaveBeenCalledWith({
         ...payloadAnexoValido,
+        mimeType: 'application/pdf',
         enviadoPorId: ALUNO_ID,
       });
     });
@@ -492,6 +673,7 @@ describe('modules/submissoes/service', () => {
       );
 
       await expect(removerAnexoDaSubmissao(outroAluno, ANEXO_ID)).rejects.toThrow(ForbiddenError);
+      expect(removerArquivoStorage).not.toHaveBeenCalled();
       expect(deletarAnexoDb).not.toHaveBeenCalled();
     });
 
@@ -503,23 +685,91 @@ describe('modules/submissoes/service', () => {
       );
 
       await expect(removerAnexoDaSubmissao(aluno, ANEXO_ID)).rejects.toThrow(ForbiddenError);
+      expect(removerArquivoStorage).not.toHaveBeenCalled();
       expect(deletarAnexoDb).not.toHaveBeenCalled();
     });
 
-    it('permite removerAnexoDaSubmissao para o próprio aluno quando status é editável', async () => {
+    it('remove do storage antes de deletar do banco quando status é editável', async () => {
       const aluno = criarAtor({ id: ALUNO_ID, role: 'aluno' });
-      const anexoRemovido = criarAnexoRow();
+      const anexoRemovido = criarAnexoRow({ storageKey: STORAGE_KEY_VALIDA });
+      const ordemChamadas: string[] = [];
 
       vi.mocked(buscarAnexoPorId).mockResolvedValue(anexoRemovido);
       vi.mocked(buscarSubmissaoPorId).mockResolvedValue(
         criarSubmissaoRow({ alunoId: ALUNO_ID, status: 'ajustes_solicitados' })
       );
-      vi.mocked(deletarAnexoDb).mockResolvedValue(anexoRemovido);
+      vi.mocked(removerArquivoStorage).mockImplementation(async () => {
+        ordemChamadas.push('storage');
+      });
+      vi.mocked(deletarAnexoDb).mockImplementation(async () => {
+        ordemChamadas.push('db');
+        return anexoRemovido;
+      });
 
       const resultado = await removerAnexoDaSubmissao(aluno, ANEXO_ID);
 
       expect(resultado).toEqual(anexoRemovido);
+      expect(removerArquivoStorage).toHaveBeenCalledWith(STORAGE_KEY_VALIDA);
       expect(deletarAnexoDb).toHaveBeenCalledWith(ANEXO_ID);
+      expect(ordemChamadas).toEqual(['storage', 'db']);
+    });
+
+    it('não chama deletarAnexoDb quando removerArquivoStorage falha', async () => {
+      const aluno = criarAtor({ id: ALUNO_ID, role: 'aluno' });
+      const anexo = criarAnexoRow({ storageKey: STORAGE_KEY_VALIDA });
+
+      vi.mocked(buscarAnexoPorId).mockResolvedValue(anexo);
+      vi.mocked(buscarSubmissaoPorId).mockResolvedValue(
+        criarSubmissaoRow({ alunoId: ALUNO_ID, status: 'enviada' })
+      );
+      vi.mocked(removerArquivoStorage).mockRejectedValue(
+        new DomainError('Falha ao remover arquivo do storage', 'STORAGE_ERROR', 502)
+      );
+
+      await expect(removerAnexoDaSubmissao(aluno, ANEXO_ID)).rejects.toThrow(DomainError);
+      expect(removerArquivoStorage).toHaveBeenCalledWith(STORAGE_KEY_VALIDA);
+      expect(deletarAnexoDb).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('obterUrlDownloadAnexo', () => {
+    it('autoriza leitura e retorna metadados com downloadUrl assinada', async () => {
+      const aluno = criarAtor({ id: ALUNO_ID, role: 'aluno' });
+      const storageKey = `turmas/${TURMA_ID}/atividades/${ATIVIDADE_ID}/alunos/${ALUNO_ID}/trabalho.pdf`;
+      const anexo = criarAnexoRow({
+        id: ANEXO_ID,
+        nomeOriginal: 'trabalho.pdf',
+        mimeType: 'application/pdf',
+        tamanhoBytes: 2048,
+        storageKey,
+      });
+
+      vi.mocked(buscarAnexoPorId).mockResolvedValue(anexo);
+      vi.mocked(buscarSubmissaoPorId).mockResolvedValue(criarSubmissaoRow({ alunoId: ALUNO_ID }));
+      vi.mocked(criarUrlDownloadAssinada).mockResolvedValue(
+        'https://storage.local/signed-download-url'
+      );
+
+      const resultado = await obterUrlDownloadAnexo(aluno, ANEXO_ID);
+
+      expect(criarUrlDownloadAssinada).toHaveBeenCalledWith(storageKey);
+      expect(resultado).toEqual({
+        anexoId: ANEXO_ID,
+        nomeOriginal: 'trabalho.pdf',
+        mimeType: 'application/pdf',
+        tamanhoBytes: 2048,
+        downloadUrl: 'https://storage.local/signed-download-url',
+      });
+    });
+
+    it('propaga ForbiddenError quando ator não tem permissão de leitura e não chama o storage', async () => {
+      const outroAluno = criarAtor({ id: OUTRO_ALUNO_ID, role: 'aluno' });
+
+      vi.mocked(buscarAnexoPorId).mockResolvedValue(criarAnexoRow());
+      vi.mocked(buscarSubmissaoPorId).mockResolvedValue(criarSubmissaoRow({ alunoId: ALUNO_ID }));
+
+      await expect(obterUrlDownloadAnexo(outroAluno, ANEXO_ID)).rejects.toThrow(ForbiddenError);
+      expect(criarUrlDownloadAssinada).not.toHaveBeenCalled();
     });
   });
 
