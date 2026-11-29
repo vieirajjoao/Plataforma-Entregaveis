@@ -10,6 +10,7 @@ export const criarProfessorSchema = z.object({
 export const criarAlunoSchema = z
   .object({
     nome: z.string().trim().min(2, 'Nome deve ter ao menos 2 caracteres.').max(255),
+    // Normaliza para minúscula antes do regex para aceitar digitação mista (ex: "Joao.Silva") sem erro de UX.
     login: z
       .string()
       .trim()

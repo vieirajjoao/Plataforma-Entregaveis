@@ -1,5 +1,5 @@
-import { db } from '@/src/core/db';
-import { usuarios } from '@/src/core/db/schemas';
+import { db, exigirRegistro } from '@/src/core/db';
+import { usuarios, matriculas } from '@/src/core/db/schemas';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 
 export async function buscarUsuarioPorId(id: string) {
@@ -51,7 +51,50 @@ export async function inserirUsuario(dados: {
   precisaTrocarSenha: boolean;
 }) {
   const [criado] = await db.insert(usuarios).values(dados).returning();
-  return criado;
+  return exigirRegistro(criado);
+}
+
+export async function inserirAlunoComMatriculaOpcional(
+  dados: {
+    authUserId: string;
+    nome: string;
+    email: string | null;
+    login: string | null;
+    precisaTrocarSenha: boolean;
+  },
+  turmaId?: string
+) {
+  return db.transaction(async (tx) => {
+    const [criado] = await tx
+      .insert(usuarios)
+      .values({
+        ...dados,
+        role: 'aluno',
+      })
+      .returning();
+
+    const aluno = exigirRegistro(criado, 'Falha inesperada ao persistir aluno.');
+
+    if (turmaId) {
+      await tx
+        .insert(matriculas)
+        .values({
+          turmaId,
+          alunoId: aluno.id,
+          status: 'ativa',
+          encerradoEm: null,
+        })
+        .onConflictDoUpdate({
+          target: [matriculas.turmaId, matriculas.alunoId],
+          set: {
+            status: 'ativa',
+            encerradoEm: null,
+          },
+        });
+    }
+
+    return aluno;
+  });
 }
 
 export async function marcarTrocaSenha(usuarioId: string, precisaTrocarSenha: boolean) {

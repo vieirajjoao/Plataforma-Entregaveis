@@ -15,8 +15,7 @@ import {
 } from '@/src/core/auth/provider';
 import { registrarAuditoria } from '@/src/modules/auditoria/service';
 import {
-  alunoPertenceATurmaDoProfessor,
-  upsertMatriculaAtiva,
+  alunoPertenceATurmaDoProfessor
 } from '@/src/modules/matriculas/repository';
 import { exigirAcessoDocenteTurma } from '@/src/modules/turmas/policy';
 import {
@@ -27,6 +26,7 @@ import {
   inserirUsuario,
   listarDocentes,
   marcarTrocaSenha,
+  inserirAlunoComMatriculaOpcional
 } from './repository';
 import {
   alterarAtivoSchema,
@@ -110,20 +110,20 @@ export async function criarAluno(actor: SessionActor | null, payload: unknown) {
   const senhaTemporaria = gerarSenhaTemporaria(10);
   const authUserId = await criarContaAuth(emailAuth, senhaTemporaria);
 
+  // O Supabase Auth é externo ao PostgreSQL: a transação no repositório garante atomicidade
+  // entre aluno + matrícula no banco, e deletarContaAuth atua como rollback compensatório.
   let aluno;
   try {
-    aluno = await inserirUsuario({
-      authUserId,
-      nome,
-      email: email ?? null,
-      login: login ?? null,
-      role: 'aluno',
-      precisaTrocarSenha: true,
-    });
-
-    if (turmaId) {
-      await upsertMatriculaAtiva(turmaId, aluno.id);
-    }
+    aluno = await inserirAlunoComMatriculaOpcional(
+      {
+        authUserId,
+        nome,
+        email: email ?? null,
+        login: login ?? null,
+        precisaTrocarSenha: true,
+      },
+      turmaId
+    );
   } catch (err) {
     await deletarContaAuth(authUserId);
     throw err;

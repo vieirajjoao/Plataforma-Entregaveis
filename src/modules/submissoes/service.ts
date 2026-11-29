@@ -55,13 +55,12 @@ export async function enviarOuEditarSubmissao(actor: SessionActor | null, payloa
 
   if (existente) {
     exigirSubmissaoEditavelPeloAluno(existente.status);
-    // Se o professor pediu ajustes, permite reenvio mesmo após dataLimite
-    if (existente.status !== 'ajustes_solicitados') {
-      exigirAtividadeAbertaParaEnvio(atividade);
-    }
+    // Ajustes solicitados permitem reenvio após dataLimite, mas ainda exigem atividade publicada.
+    exigirAtividadeAbertaParaEnvio(atividade, {
+      ignorarPrazo: existente.status === 'ajustes_solicitados',
+    });
 
-    const atualizada = await atualizarTextoSubmissao(existente.id, textoResposta);
-    return atualizada;
+    return atualizarTextoSubmissao(existente.id, textoResposta);
   }
 
   exigirAtividadeAbertaParaEnvio(atividade);
@@ -158,8 +157,12 @@ export async function registrarAnexoNaSubmissao(actor: SessionActor | null, payl
   }
 
   const submissao = await buscarSubmissaoPorId(parsed.data.submissaoId);
-  if (!submissao || submissao.alunoId !== aluno.id) {
+  if (!submissao) {
     throw new NotFoundError('Submissão não encontrada.');
+  }
+
+  if (submissao.alunoId !== aluno.id) {
+    throw new ForbiddenError('Você não tem permissão para anexar arquivos nesta submissão.');
   }
 
   exigirSubmissaoEditavelPeloAluno(submissao.status);

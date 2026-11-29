@@ -1,4 +1,4 @@
-import { db } from '@/src/core/db';
+import { db, exigirRegistro } from '@/src/core/db';
 import { turmaDocentes, turmas, usuarios } from '@/src/core/db/schemas';
 import { and, asc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 
@@ -87,7 +87,7 @@ export async function inserirTurma(dados: {
   professorResponsavelId: string;
 }) {
   const [criada] = await db.insert(turmas).values(dados).returning();
-  return criada;
+  return exigirRegistro(criada);
 }
 
 export async function upsertVinculoDocente(dados: {
@@ -114,5 +114,5 @@ export async function upsertVinculoDocente(dados: {
     })
     .returning();
 
-  return registro;
+  return exigirRegistro(registro);
 }

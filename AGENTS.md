@@ -23,7 +23,8 @@ Antes de propor ou alterar código estrutural, leia `docs/ARCHITECTURE.md`.
 - Toda lógica de negócio, validação, políticas de acesso (RBAC/Ownership) e queries do banco deve residir em `src/core/` e `src/modules/`.
 - **PROIBIDO** importar qualquer módulo de `next/*` (`next/headers`, `next/navigation`, `next/cache`, `next/server`) dentro de `src/core/` ou `src/modules/`.
 - `src/app/actions/` e `src/app/api/v1/` devem ser camadas finas: apenas leem a sessão, chamam o serviço em `src/modules/`, tratam erros de domínio e retornam resposta/revalidação.
-
+- Separação Service/Repository: nenhum service.ts em src/modules/ deve importar @/src/core/db diretamente; toda query e transação fica encapsulada em repository.ts.
+- Semântica de erros de domínio: use NotFoundError (404) apenas quando o recurso não existir (ou estiver arquivado); quando o recurso existir mas pertencer a outro usuário/turma, use ForbiddenError (403).
 ## 3. Segurança, LGPD e Banco de Dados
 - **Autorização obrigatória:** nunca confie em IDs de usuário (`alunoId`, `professorId`, `authUserId`) enviados por `FormData`, body ou query string para definir o ator da ação; extraia sempre da sessão autenticada no servidor.
 - **RBAC + Ownership:** valide sempre o papel (`admin`, `professor`, `aluno`) e o vínculo do registro (titularidade ou `turma_docentes` ativo e dentro de `validoAte`).

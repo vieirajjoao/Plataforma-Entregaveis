@@ -1,4 +1,4 @@
-import { db } from '@/src/core/db';
+import { db, exigirRegistro } from '@/src/core/db';
 import { atividades } from '@/src/core/db/schemas';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
@@ -22,7 +22,7 @@ export async function inserirAtividade(dados: {
   status: 'rascunho' | 'publicada' | 'encerrada';
 }) {
   const [criada] = await db.insert(atividades).values(dados).returning();
-  return criada;
+  return exigirRegistro(criada);
 }
 
 export async function atualizarAtividade(

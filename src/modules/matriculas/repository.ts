@@ -1,4 +1,4 @@
-import { db } from '@/src/core/db';
+import { db, exigirRegistro } from '@/src/core/db';
 import { matriculas, turmaDocentes, turmas, usuarios } from '@/src/core/db/schemas';
 import { and, asc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 
@@ -51,7 +51,7 @@ export async function upsertMatriculaAtiva(turmaId: string, alunoId: string) {
     })
     .returning();
 
-  return registro;
+  return exigirRegistro(registro);
 }
 
 export async function atualizarStatusMatricula(

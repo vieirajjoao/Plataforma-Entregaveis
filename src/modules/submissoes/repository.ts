@@ -1,4 +1,4 @@
-import { db } from '@/src/core/db';
+import { db, exigirRegistro } from '@/src/core/db';
 import { anexos, submissoes, usuarios } from '@/src/core/db/schemas';
 import { and, asc, desc, eq } from 'drizzle-orm';
 
@@ -38,7 +38,7 @@ export async function inserirSubmissao(dados: {
     })
     .returning();
 
-  return criada;
+  return exigirRegistro(criada);
 }
 
 export async function atualizarTextoSubmissao(submissaoId: string, textoResposta: string) {
@@ -109,7 +109,7 @@ export async function inserirAnexo(dados: {
   enviadoPorId: string;
 }) {
   const [anexo] = await db.insert(anexos).values(dados).returning();
-  return anexo;
+  return exigirRegistro(anexo);
 }
 
 export async function listarAnexosDaSubmissao(submissaoId: string) {

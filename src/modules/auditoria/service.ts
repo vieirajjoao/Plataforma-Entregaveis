@@ -1,7 +1,5 @@
 import { exigirPermissao, type SessionActor } from '@/src/core/auth';
-import { db } from '@/src/core/db';
-import { auditLogs, usuarios } from '@/src/core/db/schemas';
-import { desc, eq } from 'drizzle-orm';
+import { buscarLogsAuditoriaRecentes, inserirAuditLog } from './repository';
 
 export interface RegistrarAuditoriaInput {
   atorId: string;
@@ -12,7 +10,7 @@ export interface RegistrarAuditoriaInput {
 }
 
 export async function registrarAuditoria(input: RegistrarAuditoriaInput) {
-  await db.insert(auditLogs).values({
+  await inserirAuditLog({
     atorId: input.atorId,
     acao: input.acao,
     entidade: input.entidade,
@@ -25,21 +23,5 @@ export async function listarLogsAuditoria(actor: SessionActor | null, limite = 5
   exigirPermissao(actor, 'auditoria:read');
 
   const safeLimit = Math.min(Math.max(limite, 1), 200);
-
-  return db
-    .select({
-      id: auditLogs.id,
-      acao: auditLogs.acao,
-      entidade: auditLogs.entidade,
-      entidadeId: auditLogs.entidadeId,
-      metadados: auditLogs.metadados,
-      createdAt: auditLogs.createdAt,
-      atorId: usuarios.id,
-      atorNome: usuarios.nome,
-      atorRole: usuarios.role,
-    })
-    .from(auditLogs)
-    .innerJoin(usuarios, eq(auditLogs.atorId, usuarios.id))
-    .orderBy(desc(auditLogs.createdAt))
-    .limit(safeLimit);
+  return buscarLogsAuditoriaRecentes(safeLimit);
 }

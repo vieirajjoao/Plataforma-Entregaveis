@@ -28,10 +28,9 @@ function getSupabaseAdmin(): SupabaseClient {
 }
 
 export function gerarSenhaTemporaria(tamanho = 12): string {
-  const bytes = randomBytes(tamanho);
   let senha = '';
-  for (let i = 0; i < tamanho; i++) {
-    senha += ALFABETO_SENHA[bytes[i] % ALFABETO_SENHA.length];
+  for (const byte of randomBytes(tamanho)) {
+    senha += ALFABETO_SENHA.charAt(byte % ALFABETO_SENHA.length);
   }
   return senha;
 }

@@ -21,12 +21,16 @@ export function exigirSubmissaoEditavelPeloAluno(status: SubmissaoStatus): void 
   }
 }
 
-export function exigirAtividadeAbertaParaEnvio(atividade: AtividadeRow): void {
+export function exigirAtividadeAbertaParaEnvio(
+  atividade: AtividadeRow,
+  options?: { ignorarPrazo?: boolean }
+): void {
   if (atividade.status !== 'publicada') {
     throw new ForbiddenError('Esta atividade não está aberta para envio ou edição.');
   }
 
   if (
+    !options?.ignorarPrazo &&
     !atividade.permiteAtraso &&
     atividade.dataLimite &&
     atividade.dataLimite.getTime() < Date.now()
