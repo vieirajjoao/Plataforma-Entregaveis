@@ -30,7 +30,15 @@ import {
   registrarAnexoSchema,
   revisarSubmissaoSchema,
   salvarSubmissaoSchema,
+  solicitarUploadAnexoSchema
 } from './schema';
+import {
+  construirChaveStorage,
+  criarUrlDownloadAssinada,
+  criarUrlUploadAssinada,
+  removerArquivoStorage,
+  validarMetadadosArquivo,
+} from '@/src/core/storage';
 
 export async function enviarOuEditarSubmissao(actor: SessionActor | null, payload: unknown) {
   const aluno = exigirPermissao(actor, 'submissao:create_own');
@@ -147,6 +155,46 @@ export async function obterMinhaSubmissao(actor: SessionActor | null, atividadeI
   const anexos = await listarAnexosDaSubmissao(submissao.id);
   return { ...submissao, anexos };
 }
+export async function solicitarUploadAnexo(actor: SessionActor | null, payload: unknown) {
+  const aluno = exigirPermissao(actor, 'submissao:create_own');
+
+  const parsed = solicitarUploadAnexoSchema.safeParse(payload);
+  if (!parsed.success) {
+    throw new ValidationError(parsed.error.issues[0]?.message ?? 'Dados do arquivo inválidos.');
+  }
+
+  const { submissaoId, nomeOriginal, mimeType, tamanhoBytes } = parsed.data;
+  validarMetadadosArquivo({ nomeOriginal, mimeType, tamanhoBytes });
+
+  const submissao = await buscarSubmissaoPorId(submissaoId);
+  if (!submissao) {
+    throw new NotFoundError('Submissão não encontrada.');
+  }
+
+  if (submissao.alunoId !== aluno.id) {
+    throw new ForbiddenError('Você não tem permissão para enviar arquivos nesta submissão.');
+  }
+
+  exigirSubmissaoEditavelPeloAluno(submissao.status);
+
+  const atividade = await buscarAtividadePorId(submissao.atividadeId);
+  if (!atividade) {
+    throw new NotFoundError('Atividade associada não encontrada.');
+  }
+
+  exigirAtividadeAbertaParaEnvio(atividade, {
+    ignorarPrazo: submissao.status === 'ajustes_solicitados',
+  });
+
+  const storageKey = construirChaveStorage({
+    turmaId: atividade.turmaId,
+    atividadeId: atividade.id,
+    alunoId: aluno.id,
+    nomeOriginal,
+  });
+
+  return criarUrlUploadAssinada(storageKey);
+}
 
 export async function registrarAnexoNaSubmissao(actor: SessionActor | null, payload: unknown) {
   const aluno = exigirPermissao(actor, 'submissao:create_own');
@@ -156,7 +204,10 @@ export async function registrarAnexoNaSubmissao(actor: SessionActor | null, payl
     throw new ValidationError(parsed.error.issues[0]?.message ?? 'Metadados do anexo inválidos.');
   }
 
-  const submissao = await buscarSubmissaoPorId(parsed.data.submissaoId);
+  const { submissaoId, nomeOriginal, storageKey, mimeType, tamanhoBytes } = parsed.data;
+  validarMetadadosArquivo({ nomeOriginal, mimeType, tamanhoBytes });
+
+  const submissao = await buscarSubmissaoPorId(submissaoId);
   if (!submissao) {
     throw new NotFoundError('Submissão não encontrada.');
   }
@@ -167,8 +218,23 @@ export async function registrarAnexoNaSubmissao(actor: SessionActor | null, payl
 
   exigirSubmissaoEditavelPeloAluno(submissao.status);
 
+  const atividade = await buscarAtividadePorId(submissao.atividadeId);
+  if (!atividade) {
+    throw new NotFoundError('Atividade associada não encontrada.');
+  }
+
+  // Impede que um aluno registre no banco uma storageKey pertencente a outra turma/aluno.
+  const prefixoEsperado = `turmas/${atividade.turmaId}/atividades/${atividade.id}/alunos/${aluno.id}/`;
+  if (!storageKey.startsWith(prefixoEsperado) || storageKey.includes('..')) {
+    throw new ForbiddenError('Chave de armazenamento fora do escopo autorizado para esta submissão.');
+  }
+
   return inserirAnexo({
-    ...parsed.data,
+    submissaoId,
+    nomeOriginal,
+    storageKey,
+    mimeType: mimeType.toLowerCase(),
+    tamanhoBytes,
     enviadoPorId: aluno.id,
   });
 }
@@ -182,12 +248,32 @@ export async function removerAnexoDaSubmissao(actor: SessionActor | null, anexoI
   }
 
   const submissao = await buscarSubmissaoPorId(anexo.submissaoId);
-  if (!submissao || submissao.alunoId !== aluno.id) {
+  if (!submissao) {
+    throw new NotFoundError('Submissão associada não encontrada.');
+  }
+
+  if (submissao.alunoId !== aluno.id) {
     throw new ForbiddenError('Você não tem permissão para remover este anexo.');
   }
 
   exigirSubmissaoEditavelPeloAluno(submissao.status);
+
+  // Remove do Storage antes do banco: se o provedor falhar, o registro permanece para nova tentativa.
+  await removerArquivoStorage(anexo.storageKey);
   return deletarAnexoDb(anexo.id);
+}
+
+export async function obterUrlDownloadAnexo(actor: SessionActor | null, anexoId: string) {
+  const anexo = await exigirAcessoLeituraAnexo(actor, anexoId);
+  const downloadUrl = await criarUrlDownloadAssinada(anexo.storageKey);
+
+  return {
+    anexoId: anexo.id,
+    nomeOriginal: anexo.nomeOriginal,
+    mimeType: anexo.mimeType,
+    tamanhoBytes: anexo.tamanhoBytes,
+    downloadUrl,
+  };
 }
 
 /**
