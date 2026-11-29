@@ -2,6 +2,8 @@ import { db, exigirRegistro } from '@/src/core/db';
 import { anexos, submissoes, usuarios } from '@/src/core/db/schemas';
 import { and, asc, desc, eq } from 'drizzle-orm';
 
+
+
 export async function buscarSubmissaoPorId(submissaoId: string) {
   const [registro] = await db
     .select()
