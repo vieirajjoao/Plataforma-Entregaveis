@@ -49,9 +49,10 @@ O agente **NUNCA** deve executar as ações abaixo sem confirmação explícita 
 ## 5. Fluxo de Trabalho e Validação Obrigatória
 - Trabalhe **sempre** na branch de feature atual (nunca diretamente em `main` ou `develop`).
 - Antes de concluir qualquer alteração de código, execute e confirme passagem limpa em:
-  1. `npx tsc --noEmit`
-  2. `npm run lint`
-  3. Build de produção com variáveis dummy em memória (sem criar `.env` real):
+  1. `npm test`
+  2. `npx tsc --noEmit`
+  3. `npm run lint`
+  4. Build de produção com variáveis dummy em memória (sem criar `.env` real):
      ```bash
      DATABASE_URL="postgresql://dummy:dummy@localhost:5432/dummy" \
      NEXT_PUBLIC_SUPABASE_URL="[https://dummy.supabase.co](https://dummy.supabase.co)" \

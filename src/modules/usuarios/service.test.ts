@@ -1,0 +1,482 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+  type SessionActor,
+} from '@/src/core/auth';
+import type { matriculas, turmas, usuarios } from '@/src/core/db/schemas';
+
+vi.mock('./repository', () => ({
+  atualizarStatusAtivo: vi.fn(),
+  buscarUsuarioPorEmail: vi.fn(),
+  buscarUsuarioPorId: vi.fn(),
+  buscarUsuarioPorLogin: vi.fn(),
+  inserirUsuario: vi.fn(),
+  listarDocentes: vi.fn(),
+  marcarTrocaSenha: vi.fn(),
+}));
+
+vi.mock('@/src/modules/matriculas/repository', () => ({
+  alunoPertenceATurmaDoProfessor: vi.fn(),
+  upsertMatriculaAtiva: vi.fn(),
+}));
+
+vi.mock('@/src/modules/turmas/repository', () => ({
+  buscarTurmaPorId: vi.fn(),
+  possuiVinculoDocenteAtivo: vi.fn(),
+}));
+
+vi.mock('@/src/core/auth/provider', () => ({
+  atualizarSenhaAuth: vi.fn(),
+  criarContaAuth: vi.fn(),
+  deletarContaAuth: vi.fn(),
+  gerarSenhaTemporaria: vi.fn(),
+}));
+
+vi.mock('@/src/modules/auditoria/service', () => ({
+  registrarAuditoria: vi.fn(),
+}));
+
+import {
+  atualizarSenhaAuth,
+  criarContaAuth,
+  deletarContaAuth,
+  gerarSenhaTemporaria,
+} from '@/src/core/auth/provider';
+import { registrarAuditoria } from '@/src/modules/auditoria/service';
+import {
+  alunoPertenceATurmaDoProfessor,
+  upsertMatriculaAtiva,
+} from '@/src/modules/matriculas/repository';
+import { buscarTurmaPorId, possuiVinculoDocenteAtivo } from '@/src/modules/turmas/repository';
+import {
+  atualizarStatusAtivo,
+  buscarUsuarioPorEmail,
+  buscarUsuarioPorId,
+  buscarUsuarioPorLogin,
+  inserirUsuario,
+  marcarTrocaSenha,
+} from './repository';
+import {
+  alterarStatusUsuario,
+  criarAluno,
+  criarProfessor,
+  resetarSenhaUsuario,
+  trocarPropriaSenha,
+} from './service';
+
+type UsuarioRow = typeof usuarios.$inferSelect;
+type TurmaRow = typeof turmas.$inferSelect;
+type MatriculaRow = typeof matriculas.$inferSelect;
+
+const ADMIN_ID = '11111111-1111-4111-8111-111111111111';
+const PROF_ID = '22222222-2222-4222-8222-222222222222';
+const OUTRO_PROF_ID = '33333333-3333-4333-8333-333333333333';
+const ALUNO_ID = '44444444-4444-4444-8444-444444444444';
+const TURMA_ID = '55555555-5555-4555-8555-555555555555';
+const AUTH_USER_ID = '66666666-6666-4666-8666-666666666666';
+const SENHA_TEMP_MOCK = 'Temp#9876Ab!';
+
+function criarAtor(overrides: Partial<SessionActor> = {}): SessionActor {
+  return {
+    id: ADMIN_ID,
+    authUserId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    nome: 'Admin Principal',
+    role: 'admin',
+    ativo: true,
+    precisaTrocarSenha: false,
+    ...overrides,
+  };
+}
+
+function criarUsuarioRow(overrides: Partial<UsuarioRow> = {}): UsuarioRow {
+  const agora = new Date();
+  return {
+    id: ALUNO_ID,
+    authUserId: AUTH_USER_ID,
+    nome: 'Maria Silva',
+    email: 'maria@escola.edu.br',
+    login: 'maria.silva',
+    role: 'aluno',
+    precisaTrocarSenha: true,
+    ativo: true,
+    createdAt: agora,
+    updatedAt: agora,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+function criarTurmaRow(overrides: Partial<TurmaRow> = {}): TurmaRow {
+  const agora = new Date();
+  return {
+    id: TURMA_ID,
+    nome: '1º Ano A',
+    sala: 'Sala 01',
+    periodoLetivo: '2026.2',
+    professorResponsavelId: PROF_ID,
+    ativa: true,
+    createdAt: agora,
+    updatedAt: agora,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+function criarMatriculaRow(overrides: Partial<MatriculaRow> = {}): MatriculaRow {
+  return {
+    id: '77777777-7777-4777-8777-777777777777',
+    turmaId: TURMA_ID,
+    alunoId: ALUNO_ID,
+    status: 'ativa',
+    matriculadoEm: new Date(),
+    encerradoEm: null,
+    ...overrides,
+  };
+}
+
+describe('modules/usuarios/service', () => {
+  beforeEach(() => {
+    vi.mocked(gerarSenhaTemporaria).mockReturnValue(SENHA_TEMP_MOCK);
+    vi.mocked(criarContaAuth).mockResolvedValue(AUTH_USER_ID);
+    vi.mocked(deletarContaAuth).mockResolvedValue(undefined);
+    vi.mocked(atualizarSenhaAuth).mockResolvedValue(undefined);
+    vi.mocked(registrarAuditoria).mockResolvedValue(undefined);
+  });
+
+  describe('criarProfessor', () => {
+    it('rejeita e-mail duplicado com ConflictError sem criar conta no provedor de auth', async () => {
+      const admin = criarAtor({ role: 'admin' });
+      vi.mocked(buscarUsuarioPorEmail).mockResolvedValue({ id: PROF_ID });
+
+      await expect(
+        criarProfessor(admin, { nome: 'Prof. Carlos', email: 'carlos@escola.edu.br' })
+      ).rejects.toThrow(ConflictError);
+
+      expect(criarContaAuth).not.toHaveBeenCalled();
+      expect(inserirUsuario).not.toHaveBeenCalled();
+    });
+
+    it('cria professor, retorna senhaTemporaria e não inclui a senha nos metadados de auditoria', async () => {
+      const admin = criarAtor({ role: 'admin' });
+      const professorCriado = criarUsuarioRow({
+        id: PROF_ID,
+        nome: 'Prof. Carlos',
+        email: 'carlos@escola.edu.br',
+        login: null,
+        role: 'professor',
+      });
+
+      vi.mocked(buscarUsuarioPorEmail).mockResolvedValue(null as never);
+      vi.mocked(inserirUsuario).mockResolvedValue(professorCriado);
+
+      const resultado = await criarProfessor(admin, {
+        nome: 'Prof. Carlos',
+        email: 'CARLOS@ESCOLA.EDU.BR',
+      });
+
+      expect(resultado).toEqual({
+        usuario: professorCriado,
+        senhaTemporaria: SENHA_TEMP_MOCK,
+      });
+      expect(criarContaAuth).toHaveBeenCalledWith('carlos@escola.edu.br', SENHA_TEMP_MOCK);
+      expect(registrarAuditoria).toHaveBeenCalledOnce();
+
+      const chamadaAuditoria = vi.mocked(registrarAuditoria).mock.calls[0]?.[0];
+      expect(chamadaAuditoria?.acao).toBe('usuario.criar_professor');
+      expect(JSON.stringify(chamadaAuditoria)).not.toContain(SENHA_TEMP_MOCK);
+      expect(chamadaAuditoria?.metadados).not.toHaveProperty('senhaTemporaria');
+    });
+
+    it('executa rollback chamando deletarContaAuth quando inserirUsuario falha', async () => {
+      const admin = criarAtor({ role: 'admin' });
+      vi.mocked(buscarUsuarioPorEmail).mockResolvedValue(null as never);
+      vi.mocked(inserirUsuario).mockRejectedValue(new Error('Erro de constraint no banco'));
+
+      await expect(
+        criarProfessor(admin, { nome: 'Prof. Carlos', email: 'carlos@escola.edu.br' })
+      ).rejects.toThrow('Erro de constraint no banco');
+
+      expect(deletarContaAuth).toHaveBeenCalledWith(AUTH_USER_ID);
+      expect(registrarAuditoria).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('criarAluno', () => {
+    it('rejeita e-mail duplicado e login duplicado com ConflictError', async () => {
+      const professor = criarAtor({ id: PROF_ID, role: 'professor' });
+
+      vi.mocked(buscarUsuarioPorEmail).mockResolvedValueOnce({ id: ALUNO_ID });
+      await expect(
+        criarAluno(professor, { nome: 'João', email: 'joao@escola.edu.br' })
+      ).rejects.toThrow(ConflictError);
+
+      vi.mocked(buscarUsuarioPorEmail).mockResolvedValueOnce(null as never);
+      vi.mocked(buscarUsuarioPorLogin).mockResolvedValueOnce({ id: ALUNO_ID });
+      await expect(
+        criarAluno(professor, { nome: 'João', login: 'joao.silva' })
+      ).rejects.toThrow(ConflictError);
+
+      expect(criarContaAuth).not.toHaveBeenCalled();
+    });
+
+    it('cria aluno sem e-mail usando domínio interno, retorna senhaTemporaria e não vaza senha na auditoria', async () => {
+      const professor = criarAtor({ id: PROF_ID, role: 'professor' });
+      const alunoCriado = criarUsuarioRow({
+        email: null,
+        login: 'pedro.2026',
+        role: 'aluno',
+      });
+
+      vi.mocked(buscarUsuarioPorLogin).mockResolvedValue(null as never);
+      vi.mocked(inserirUsuario).mockResolvedValue(alunoCriado);
+
+      const resultado = await criarAluno(professor, {
+        nome: 'Pedro Henrique',
+        login: 'pedro.2026',
+      });
+
+      expect(resultado).toEqual({
+        usuario: alunoCriado,
+        senhaTemporaria: SENHA_TEMP_MOCK,
+      });
+      expect(criarContaAuth).toHaveBeenCalledWith(
+        'pedro.2026@aluno.entregaveis.local',
+        SENHA_TEMP_MOCK
+      );
+      expect(registrarAuditoria).toHaveBeenCalledOnce();
+
+      const chamadaAuditoria = vi.mocked(registrarAuditoria).mock.calls[0]?.[0];
+      expect(chamadaAuditoria?.acao).toBe('usuario.criar_aluno');
+      expect(JSON.stringify(chamadaAuditoria)).not.toContain(SENHA_TEMP_MOCK);
+      expect(chamadaAuditoria?.metadados).not.toHaveProperty('senhaTemporaria');
+    });
+
+    it('executa rollback chamando deletarContaAuth quando inserirUsuario falha', async () => {
+      const professor = criarAtor({ id: PROF_ID, role: 'professor' });
+      vi.mocked(buscarUsuarioPorLogin).mockResolvedValue(null as never);
+      vi.mocked(inserirUsuario).mockRejectedValue(new Error('Falha ao inserir aluno'));
+
+      await expect(
+        criarAluno(professor, { nome: 'Pedro', login: 'pedro.2026' })
+      ).rejects.toThrow('Falha ao inserir aluno');
+
+      expect(deletarContaAuth).toHaveBeenCalledWith(AUTH_USER_ID);
+      expect(registrarAuditoria).not.toHaveBeenCalled();
+    });
+
+    it('executa rollback chamando deletarContaAuth quando upsertMatriculaAtiva falha', async () => {
+      const professor = criarAtor({ id: PROF_ID, role: 'professor' });
+      const alunoCriado = criarUsuarioRow({ email: null, login: 'pedro.2026' });
+
+      vi.mocked(buscarTurmaPorId).mockResolvedValue(
+        criarTurmaRow({ professorResponsavelId: PROF_ID })
+      );
+      vi.mocked(buscarUsuarioPorLogin).mockResolvedValue(null as never);
+      vi.mocked(inserirUsuario).mockResolvedValue(alunoCriado);
+      vi.mocked(upsertMatriculaAtiva).mockRejectedValue(new Error('Falha na matrícula'));
+
+      await expect(
+        criarAluno(professor, {
+          nome: 'Pedro',
+          login: 'pedro.2026',
+          turmaId: TURMA_ID,
+        })
+      ).rejects.toThrow('Falha na matrícula');
+
+      expect(deletarContaAuth).toHaveBeenCalledWith(AUTH_USER_ID);
+      expect(registrarAuditoria).not.toHaveBeenCalled();
+    });
+
+    it('bloqueia professor sem vínculo na turma ao tentar criar aluno já matriculado', async () => {
+      const professor = criarAtor({ id: PROF_ID, role: 'professor' });
+      vi.mocked(buscarTurmaPorId).mockResolvedValue(
+        criarTurmaRow({ professorResponsavelId: OUTRO_PROF_ID })
+      );
+      vi.mocked(possuiVinculoDocenteAtivo).mockResolvedValue(false);
+
+      await expect(
+        criarAluno(professor, {
+          nome: 'Pedro',
+          login: 'pedro.2026',
+          turmaId: TURMA_ID,
+        })
+      ).rejects.toThrow(ForbiddenError);
+
+      expect(criarContaAuth).not.toHaveBeenCalled();
+      expect(upsertMatriculaAtiva).not.toHaveBeenCalled();
+    });
+
+    it('matricula o aluno automaticamente quando turmaId é válido e docente tem acesso', async () => {
+      const professor = criarAtor({ id: PROF_ID, role: 'professor' });
+      const alunoCriado = criarUsuarioRow({ email: null, login: 'pedro.2026' });
+
+      vi.mocked(buscarTurmaPorId).mockResolvedValue(
+        criarTurmaRow({ professorResponsavelId: PROF_ID })
+      );
+      vi.mocked(buscarUsuarioPorLogin).mockResolvedValue(null as never);
+      vi.mocked(inserirUsuario).mockResolvedValue(alunoCriado);
+      vi.mocked(upsertMatriculaAtiva).mockResolvedValue(criarMatriculaRow());
+
+      const resultado = await criarAluno(professor, {
+        nome: 'Pedro',
+        login: 'pedro.2026',
+        turmaId: TURMA_ID,
+      });
+
+      expect(resultado.usuario).toEqual(alunoCriado);
+      expect(upsertMatriculaAtiva).toHaveBeenCalledWith(TURMA_ID, alunoCriado.id);
+    });
+  });
+
+  describe('resetarSenhaUsuario', () => {
+    it('bloqueia professor tentando resetar senha de outro professor ou admin', async () => {
+      const professor = criarAtor({ id: PROF_ID, role: 'professor' });
+
+      vi.mocked(buscarUsuarioPorId).mockResolvedValueOnce(
+        criarUsuarioRow({ id: OUTRO_PROF_ID, role: 'professor' })
+      );
+      await expect(
+        resetarSenhaUsuario(professor, { usuarioId: OUTRO_PROF_ID })
+      ).rejects.toThrow(ForbiddenError);
+
+      vi.mocked(buscarUsuarioPorId).mockResolvedValueOnce(
+        criarUsuarioRow({ id: ADMIN_ID, role: 'admin' })
+      );
+      await expect(resetarSenhaUsuario(professor, { usuarioId: ADMIN_ID })).rejects.toThrow(
+        ForbiddenError
+      );
+
+      expect(atualizarSenhaAuth).not.toHaveBeenCalled();
+    });
+
+    it('bloqueia professor tentando resetar senha de aluno fora de suas turmas', async () => {
+      const professor = criarAtor({ id: PROF_ID, role: 'professor' });
+      vi.mocked(buscarUsuarioPorId).mockResolvedValue(
+        criarUsuarioRow({ id: ALUNO_ID, role: 'aluno' })
+      );
+      vi.mocked(alunoPertenceATurmaDoProfessor).mockResolvedValue(false);
+
+      await expect(resetarSenhaUsuario(professor, { usuarioId: ALUNO_ID })).rejects.toThrow(
+        ForbiddenError
+      );
+
+      expect(alunoPertenceATurmaDoProfessor).toHaveBeenCalledWith(ALUNO_ID, PROF_ID);
+      expect(atualizarSenhaAuth).not.toHaveBeenCalled();
+    });
+
+    it('permite admin resetar senha de qualquer usuário, marca precisaTrocarSenha = true e não audita a senha', async () => {
+      const admin = criarAtor({ id: ADMIN_ID, role: 'admin' });
+      const professorAlvo = criarUsuarioRow({
+        id: PROF_ID,
+        authUserId: AUTH_USER_ID,
+        role: 'professor',
+      });
+
+      vi.mocked(buscarUsuarioPorId).mockResolvedValue(professorAlvo);
+      vi.mocked(marcarTrocaSenha).mockResolvedValue({
+        ...professorAlvo,
+        precisaTrocarSenha: true,
+      });
+
+      const resultado = await resetarSenhaUsuario(admin, { usuarioId: PROF_ID });
+
+      expect(resultado).toEqual({
+        usuarioId: PROF_ID,
+        senhaTemporaria: SENHA_TEMP_MOCK,
+      });
+      expect(atualizarSenhaAuth).toHaveBeenCalledWith(AUTH_USER_ID, SENHA_TEMP_MOCK);
+      expect(marcarTrocaSenha).toHaveBeenCalledWith(PROF_ID, true);
+      expect(registrarAuditoria).toHaveBeenCalledOnce();
+
+      const chamadaAuditoria = vi.mocked(registrarAuditoria).mock.calls[0]?.[0];
+      expect(chamadaAuditoria).toEqual({
+        atorId: ADMIN_ID,
+        acao: 'usuario.reset_senha',
+        entidade: 'usuarios',
+        entidadeId: PROF_ID,
+        metadados: { roleAlvo: 'professor' },
+      });
+      expect(JSON.stringify(chamadaAuditoria)).not.toContain(SENHA_TEMP_MOCK);
+    });
+
+    it('lança NotFoundError quando usuário alvo não existe', async () => {
+      const admin = criarAtor({ id: ADMIN_ID, role: 'admin' });
+      vi.mocked(buscarUsuarioPorId).mockResolvedValue(null as never);
+
+      await expect(resetarSenhaUsuario(admin, { usuarioId: ALUNO_ID })).rejects.toThrow(
+        NotFoundError
+      );
+    });
+  });
+
+  describe('trocarPropriaSenha', () => {
+    it('funciona mesmo quando o ator possui precisaTrocarSenha = true e marca precisaTrocarSenha = false', async () => {
+      const alunoComTrocaPendente = criarAtor({
+        id: ALUNO_ID,
+        authUserId: AUTH_USER_ID,
+        role: 'aluno',
+        precisaTrocarSenha: true,
+      });
+      vi.mocked(marcarTrocaSenha).mockResolvedValue(
+        criarUsuarioRow({ precisaTrocarSenha: false })
+      );
+
+      const resultado = await trocarPropriaSenha(alunoComTrocaPendente, {
+        novaSenha: 'NovaSenha@2026',
+      });
+
+      expect(resultado).toEqual({ sucesso: true });
+      expect(atualizarSenhaAuth).toHaveBeenCalledWith(AUTH_USER_ID, 'NovaSenha@2026');
+      expect(marcarTrocaSenha).toHaveBeenCalledWith(ALUNO_ID, false);
+
+      const chamadaAuditoria = vi.mocked(registrarAuditoria).mock.calls[0]?.[0];
+      expect(chamadaAuditoria?.acao).toBe('usuario.trocar_propria_senha');
+      expect(JSON.stringify(chamadaAuditoria)).not.toContain('NovaSenha@2026');
+    });
+
+    it('rejeita senha com menos de 8 caracteres com ValidationError', async () => {
+      const aluno = criarAtor({ id: ALUNO_ID, role: 'aluno', precisaTrocarSenha: true });
+
+      await expect(trocarPropriaSenha(aluno, { novaSenha: 'curta' })).rejects.toThrow(
+        ValidationError
+      );
+      expect(atualizarSenhaAuth).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('alterarStatusUsuario', () => {
+    it('impede admin de desativar a própria conta com ValidationError', async () => {
+      const admin = criarAtor({ id: ADMIN_ID, role: 'admin' });
+
+      await expect(
+        alterarStatusUsuario(admin, { usuarioId: ADMIN_ID, ativo: false })
+      ).rejects.toThrow(ValidationError);
+
+      expect(atualizarStatusAtivo).not.toHaveBeenCalled();
+      expect(registrarAuditoria).not.toHaveBeenCalled();
+    });
+
+    it('permite admin desativar outro usuário e registra auditoria', async () => {
+      const admin = criarAtor({ id: ADMIN_ID, role: 'admin' });
+      const atualizado = criarUsuarioRow({ id: PROF_ID, role: 'professor', ativo: false });
+      vi.mocked(atualizarStatusAtivo).mockResolvedValue(atualizado);
+
+      const resultado = await alterarStatusUsuario(admin, {
+        usuarioId: PROF_ID,
+        ativo: false,
+      });
+
+      expect(resultado).toEqual(atualizado);
+      expect(atualizarStatusAtivo).toHaveBeenCalledWith(PROF_ID, false);
+      expect(registrarAuditoria).toHaveBeenCalledWith({
+        atorId: ADMIN_ID,
+        acao: 'usuario.desativar',
+        entidade: 'usuarios',
+        entidadeId: PROF_ID,
+      });
+    });
+  });
+});
