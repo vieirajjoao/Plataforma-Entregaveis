@@ -52,8 +52,7 @@ export async function adicionarAluno(formData: FormData) {
     return { success: false, error: 'Turma não encontrada ou sem permissão.' }
   }
 
-  const primeiroNome = nome
-    .split(/\s+/)[0]
+  const primeiroNome = (nome.trim().split(/\s+/)[0] ?? '')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
