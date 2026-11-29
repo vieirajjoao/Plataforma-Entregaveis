@@ -30,6 +30,18 @@ describe('modules/usuarios/schema', () => {
       expect(comEmail.success).toBe(true);
     });
 
+    it('normaliza login com espaços nas pontas e letras maiúsculas para minúsculas', () => {
+      const resultado = criarAlunoSchema.safeParse({
+        nome: 'João Silva',
+        login: '  Joao.Silva_01  ',
+      });
+
+      expect(resultado.success).toBe(true);
+      if (resultado.success) {
+        expect(resultado.data.login).toBe('joao.silva_01');
+      }
+    });
+
     it('rejeita login com caracteres inválidos (espaços, acentos ou símbolos não permitidos)', () => {
       const loginsInvalidos = ['joao silva', 'joão.silva', 'aluno@2026', 'aluno/1', 'ab'];
 

@@ -102,5 +102,39 @@ describe('modules/submissoes/policy', () => {
       expect(() => exigirAtividadeAbertaParaEnvio(comPrazoFuturo)).not.toThrow();
       expect(() => exigirAtividadeAbertaParaEnvio(semPrazo)).not.toThrow();
     });
+
+    it('libera atividade publicada vencida (com permiteAtraso = false) quando ignorarPrazo é true', () => {
+      const prazoPassado = new Date(Date.now() - 60_000);
+      const atividadeVencida = criarAtividade({
+        status: 'publicada',
+        permiteAtraso: false,
+        dataLimite: prazoPassado,
+      });
+
+      expect(() =>
+        exigirAtividadeAbertaParaEnvio(atividadeVencida, { ignorarPrazo: true })
+      ).not.toThrow();
+    });
+
+    it('continua lançando ForbiddenError para atividade encerrada ou rascunho mesmo com ignorarPrazo = true', () => {
+      const prazoPassado = new Date(Date.now() - 60_000);
+      const encerrada = criarAtividade({
+        status: 'encerrada',
+        permiteAtraso: false,
+        dataLimite: prazoPassado,
+      });
+      const rascunho = criarAtividade({
+        status: 'rascunho',
+        permiteAtraso: false,
+        dataLimite: prazoPassado,
+      });
+
+      expect(() =>
+        exigirAtividadeAbertaParaEnvio(encerrada, { ignorarPrazo: true })
+      ).toThrow(ForbiddenError);
+      expect(() =>
+        exigirAtividadeAbertaParaEnvio(rascunho, { ignorarPrazo: true })
+      ).toThrow(ForbiddenError);
+    });
   });
 });

@@ -163,7 +163,7 @@ describe('modules/submissoes/service', () => {
     it('bloqueia aluno não matriculado na turma com ForbiddenError', async () => {
       const aluno = criarAtor({ id: ALUNO_ID, role: 'aluno' });
       vi.mocked(buscarAtividadePorId).mockResolvedValue(criarAtividadeRow());
-      vi.mocked(buscarMatriculaAtiva).mockResolvedValue(null as never);
+      vi.mocked(buscarMatriculaAtiva).mockResolvedValue(null);
 
       await expect(
         enviarOuEditarSubmissao(aluno, {
@@ -181,7 +181,7 @@ describe('modules/submissoes/service', () => {
 
       vi.mocked(buscarAtividadePorId).mockResolvedValue(criarAtividadeRow());
       vi.mocked(buscarMatriculaAtiva).mockResolvedValue(criarMatriculaRow());
-      vi.mocked(buscarSubmissaoPorAtividadeEAluno).mockResolvedValue(null as never);
+      vi.mocked(buscarSubmissaoPorAtividadeEAluno).mockResolvedValue(null);
       vi.mocked(inserirSubmissao).mockResolvedValue(criada);
 
       const resultado = await enviarOuEditarSubmissao(aluno, {
@@ -266,6 +266,36 @@ describe('modules/submissoes/service', () => {
         SUBMISSAO_ID,
         'Entrega corrigida conforme feedback'
       );
+    });
+
+    it('bloqueia reenvio em ajustes_solicitados quando atividade está encerrada ou em rascunho com ForbiddenError', async () => {
+      const aluno = criarAtor({ id: ALUNO_ID, role: 'aluno' });
+      const emAjustes = criarSubmissaoRow({ status: 'ajustes_solicitados' });
+
+      vi.mocked(buscarMatriculaAtiva).mockResolvedValue(criarMatriculaRow());
+      vi.mocked(buscarSubmissaoPorAtividadeEAluno).mockResolvedValue(emAjustes);
+
+      vi.mocked(buscarAtividadePorId).mockResolvedValueOnce(
+        criarAtividadeRow({ status: 'encerrada' })
+      );
+      await expect(
+        enviarOuEditarSubmissao(aluno, {
+          atividadeId: ATIVIDADE_ID,
+          textoResposta: 'Tentativa em atividade encerrada',
+        })
+      ).rejects.toThrow(ForbiddenError);
+
+      vi.mocked(buscarAtividadePorId).mockResolvedValueOnce(
+        criarAtividadeRow({ status: 'rascunho' })
+      );
+      await expect(
+        enviarOuEditarSubmissao(aluno, {
+          atividadeId: ATIVIDADE_ID,
+          textoResposta: 'Tentativa em atividade rascunho',
+        })
+      ).rejects.toThrow(ForbiddenError);
+
+      expect(atualizarTextoSubmissao).not.toHaveBeenCalled();
     });
   });
 
@@ -402,14 +432,24 @@ describe('modules/submissoes/service', () => {
       tamanhoBytes: 2048,
     };
 
-    it('bloqueia registrarAnexoNaSubmissao quando submissão pertence a outro aluno', async () => {
+    it('lança NotFoundError em registrarAnexoNaSubmissao quando submissão não existe', async () => {
+      const aluno = criarAtor({ id: ALUNO_ID, role: 'aluno' });
+      vi.mocked(buscarSubmissaoPorId).mockResolvedValue(null);
+
+      await expect(registrarAnexoNaSubmissao(aluno, payloadAnexoValido)).rejects.toThrow(
+        NotFoundError
+      );
+      expect(inserirAnexo).not.toHaveBeenCalled();
+    });
+
+    it('lança ForbiddenError em registrarAnexoNaSubmissao quando submissão pertence a outro aluno', async () => {
       const outroAluno = criarAtor({ id: OUTRO_ALUNO_ID, role: 'aluno' });
       vi.mocked(buscarSubmissaoPorId).mockResolvedValue(
         criarSubmissaoRow({ alunoId: ALUNO_ID, status: 'enviada' })
       );
 
       await expect(registrarAnexoNaSubmissao(outroAluno, payloadAnexoValido)).rejects.toThrow(
-        NotFoundError
+        ForbiddenError
       );
       expect(inserirAnexo).not.toHaveBeenCalled();
     });

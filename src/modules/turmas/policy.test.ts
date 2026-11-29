@@ -48,7 +48,7 @@ function criarTurma(overrides: Partial<TurmaRow> = {}): TurmaRow {
 
 describe('modules/turmas/policy — exigirAcessoDocenteTurma', () => {
   it('lança NotFoundError quando a turma não existe', async () => {
-    vi.mocked(buscarTurmaPorId).mockResolvedValue(null as never);
+    vi.mocked(buscarTurmaPorId).mockResolvedValue(null);
 
     await expect(
       exigirAcessoDocenteTurma(criarAtor({ id: ADMIN_ID, role: 'admin' }), TURMA_ID)

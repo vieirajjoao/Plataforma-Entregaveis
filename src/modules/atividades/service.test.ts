@@ -125,7 +125,7 @@ describe('modules/atividades/service', () => {
 
     it('lança ForbiddenError para aluno não matriculado na turma', async () => {
       const aluno = criarAtor({ id: ALUNO_ID, role: 'aluno' });
-      vi.mocked(buscarMatriculaAtiva).mockResolvedValue(null as never);
+      vi.mocked(buscarMatriculaAtiva).mockResolvedValue(null);
 
       await expect(listarAtividadesDaTurma(aluno, TURMA_ID)).rejects.toThrow(ForbiddenError);
       expect(listarAtividadesPorTurma).not.toHaveBeenCalled();
@@ -253,7 +253,7 @@ describe('modules/atividades/service', () => {
   describe('arquivarAtividade', () => {
     it('lança NotFoundError quando a atividade não existe', async () => {
       const docente = criarAtor({ id: PROF_TITULAR_ID, role: 'professor' });
-      vi.mocked(buscarAtividadePorId).mockResolvedValue(null as never);
+      vi.mocked(buscarAtividadePorId).mockResolvedValue(null);
 
       await expect(arquivarAtividade(docente, ATIVIDADE_ID)).rejects.toThrow(NotFoundError);
     });
