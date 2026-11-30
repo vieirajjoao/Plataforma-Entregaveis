@@ -29,11 +29,22 @@ vi.mock('@/src/modules/turmas/repository', () => ({
 }));
 
 vi.mock('@/src/core/auth/provider', () => ({
+  DOMINIO_INTERNO_ALUNO: 'aluno.entregaveis.local',
   atualizarSenhaAuth: vi.fn(),
   criarContaAuth: vi.fn(),
   deletarContaAuth: vi.fn(),
+  gerarLinkRecuperacaoSenha: vi.fn(),
   gerarSenhaTemporaria: vi.fn(),
 }));
+
+vi.mock('@/src/core/email', async () => {
+  const actual = await vi.importActual<typeof import('@/src/core/email')>('@/src/core/email');
+  return {
+    ...actual,
+    enviarEmail: vi.fn(),
+    montarEmailRecuperacaoSenha: vi.fn(actual.montarEmailRecuperacaoSenha),
+  };
+});
 
 vi.mock('@/src/modules/auditoria/service', () => ({
   registrarAuditoria: vi.fn(),
@@ -43,8 +54,10 @@ import {
   atualizarSenhaAuth,
   criarContaAuth,
   deletarContaAuth,
+  gerarLinkRecuperacaoSenha,
   gerarSenhaTemporaria,
 } from '@/src/core/auth/provider';
+import { enviarEmail, montarEmailRecuperacaoSenha } from '@/src/core/email';
 import { registrarAuditoria } from '@/src/modules/auditoria/service';
 import { alunoPertenceATurmaDoProfessor } from '@/src/modules/matriculas/repository';
 import { buscarTurmaPorId, possuiVinculoDocenteAtivo } from '@/src/modules/turmas/repository';
@@ -62,6 +75,7 @@ import {
   criarAluno,
   criarProfessor,
   resetarSenhaUsuario,
+  solicitarRecuperacaoSenha,
   trocarPropriaSenha,
 } from './service';
 
@@ -134,7 +148,9 @@ describe('modules/usuarios/service', () => {
   describe('criarProfessor', () => {
     it('rejeita e-mail duplicado com ConflictError sem criar conta no provedor de auth', async () => {
       const admin = criarAtor({ role: 'admin' });
-      vi.mocked(buscarUsuarioPorEmail).mockResolvedValue({ id: PROF_ID });
+      vi.mocked(buscarUsuarioPorEmail).mockResolvedValue(
+        criarUsuarioRow({ id: PROF_ID, role: 'professor', email: 'carlos@escola.edu.br' })
+      );
 
       await expect(
         criarProfessor(admin, { nome: 'Prof. Carlos', email: 'carlos@escola.edu.br' })
@@ -193,7 +209,9 @@ describe('modules/usuarios/service', () => {
     it('rejeita e-mail duplicado e login duplicado com ConflictError', async () => {
       const professor = criarAtor({ id: PROF_ID, role: 'professor' });
 
-      vi.mocked(buscarUsuarioPorEmail).mockResolvedValueOnce({ id: ALUNO_ID });
+      vi.mocked(buscarUsuarioPorEmail).mockResolvedValueOnce(
+        criarUsuarioRow({ id: ALUNO_ID, role: 'aluno', email: 'joao@escola.edu.br' })
+      );
       await expect(
         criarAluno(professor, { nome: 'João', email: 'joao@escola.edu.br' })
       ).rejects.toThrow(ConflictError);
@@ -501,6 +519,115 @@ describe('modules/usuarios/service', () => {
         entidade: 'usuarios',
         entidadeId: PROF_ID,
       });
+    });
+  });
+
+  describe('solicitarRecuperacaoSenha', () => {
+    const MENSAGEM_GENERICA =
+      'Se o e-mail estiver cadastrado e ativo, enviaremos as instruções de recuperação.';
+
+    beforeEach(() => {
+      vi.mocked(buscarUsuarioPorEmail).mockReset();
+    });
+
+    it('lança ValidationError quando o e-mail é inválido', async () => {
+      await expect(
+        solicitarRecuperacaoSenha({ email: 'email-invalido' }, 'https://app.escola.edu.br')
+      ).rejects.toThrow(ValidationError);
+
+      expect(buscarUsuarioPorEmail).not.toHaveBeenCalled();
+      expect(gerarLinkRecuperacaoSenha).not.toHaveBeenCalled();
+      expect(enviarEmail).not.toHaveBeenCalled();
+      expect(registrarAuditoria).not.toHaveBeenCalled();
+    });
+
+    it('aplica anti-enumeração para usuário inexistente, inativo ou aluno sem enviar e-mail nem auditar', async () => {
+      const casos = [
+        null,
+        criarUsuarioRow({
+          id: PROF_ID,
+          role: 'professor',
+          email: 'inativo@escola.edu.br',
+          ativo: false,
+        }),
+        criarUsuarioRow({
+          id: ALUNO_ID,
+          role: 'aluno',
+          email: 'aluno@escola.edu.br',
+          ativo: true,
+        }),
+      ];
+
+      for (const usuarioMock of casos) {
+        vi.mocked(buscarUsuarioPorEmail).mockResolvedValueOnce(usuarioMock);
+
+        const resultado = await solicitarRecuperacaoSenha(
+          { email: 'alvo@escola.edu.br' },
+          'https://app.escola.edu.br'
+        );
+
+        expect(resultado).toEqual({ message: MENSAGEM_GENERICA });
+      }
+
+      expect(gerarLinkRecuperacaoSenha).not.toHaveBeenCalled();
+      expect(montarEmailRecuperacaoSenha).not.toHaveBeenCalled();
+      expect(enviarEmail).not.toHaveBeenCalled();
+      expect(registrarAuditoria).not.toHaveBeenCalled();
+    });
+
+    it('gera link, envia e-mail e audita sem vazar o link para professor ou admin ativo', async () => {
+      const linkGerado = 'https://auth.supabase.co/verify?token=segredo-recuperacao';
+
+      for (const role of ['professor', 'admin'] as const) {
+        vi.mocked(gerarLinkRecuperacaoSenha).mockClear();
+        vi.mocked(montarEmailRecuperacaoSenha).mockClear();
+        vi.mocked(enviarEmail).mockClear();
+        vi.mocked(registrarAuditoria).mockClear();
+
+        const usuarioAtivo = criarUsuarioRow({
+          id: role === 'admin' ? ADMIN_ID : PROF_ID,
+          nome: role === 'admin' ? 'Admin Escola' : 'Prof. Ana',
+          email: `${role}@escola.edu.br`,
+          role,
+          ativo: true,
+        });
+
+        vi.mocked(buscarUsuarioPorEmail).mockResolvedValueOnce(usuarioAtivo);
+        vi.mocked(gerarLinkRecuperacaoSenha).mockResolvedValueOnce(linkGerado);
+        vi.mocked(enviarEmail).mockResolvedValueOnce({ id: 'email-123', provider: 'console' });
+
+        const resultado = await solicitarRecuperacaoSenha(
+          { email: `  ${role.toUpperCase()}@ESCOLA.EDU.BR ` },
+          'https://app.escola.edu.br///'
+        );
+
+        expect(resultado).toEqual({ message: MENSAGEM_GENERICA });
+        expect(gerarLinkRecuperacaoSenha).toHaveBeenCalledWith(
+          `${role}@escola.edu.br`,
+          'https://app.escola.edu.br/redefinir-senha'
+        );
+        expect(montarEmailRecuperacaoSenha).toHaveBeenCalledWith({
+          to: `${role}@escola.edu.br`,
+          nome: usuarioAtivo.nome,
+          linkRecuperacao: linkGerado,
+        });
+        expect(enviarEmail).toHaveBeenCalledWith(
+          expect.objectContaining({
+            to: `${role}@escola.edu.br`,
+            text: expect.stringContaining(linkGerado),
+          })
+        );
+        expect(registrarAuditoria).toHaveBeenCalledWith({
+          atorId: usuarioAtivo.id,
+          acao: 'usuario.solicitar_recuperacao_senha',
+          entidade: 'usuarios',
+          entidadeId: usuarioAtivo.id,
+          metadados: {},
+        });
+
+        const chamadaAuditoria = vi.mocked(registrarAuditoria).mock.calls[0]?.[0];
+        expect(JSON.stringify(chamadaAuditoria)).not.toContain(linkGerado);
+      }
     });
   });
 });
