@@ -38,3 +38,17 @@ export const alterarAtivoSchema = z.object({
   usuarioId: z.string().uuid('ID do usuário inválido.'),
   ativo: z.boolean(),
 });
+
+export const loginSchema = z.object({
+  identificador: z
+    .string()
+    .trim()
+    .min(3, 'Informe seu e-mail ou login.')
+    .max(255),
+  senha: z.string().min(1, 'Informe sua senha.').max(128),
+});
+
+export const recuperarSenhaSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Informe um e-mail válido.').max(255),
+});
+

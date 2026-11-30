@@ -8,10 +8,15 @@ import {
   type SessionActor,
 } from '@/src/core/auth';
 import {
+  enviarEmail,
+  montarEmailRecuperacaoSenha
+} from '@/src/core/email'
+import {
   atualizarSenhaAuth,
   criarContaAuth,
   deletarContaAuth,
   gerarSenhaTemporaria,
+  gerarLinkRecuperacaoSenha
 } from '@/src/core/auth/provider';
 import { registrarAuditoria } from '@/src/modules/auditoria/service';
 import {
@@ -34,9 +39,9 @@ import {
   criarProfessorSchema,
   resetarSenhaSchema,
   trocarPropriaSenhaSchema,
+  recuperarSenhaSchema
 } from './schema';
-
-const DOMINIO_LOGIN_INTERNO = 'aluno.entregaveis.local';
+import { DOMINIO_INTERNO_ALUNO as DOMINIO_LOGIN_INTERNO } from '@/src/core/auth/provider';
 
 export async function listarProfessores(actor: SessionActor | null) {
   exigirPermissao(actor, 'usuario:manage_all');
@@ -227,4 +232,46 @@ export async function alterarStatusUsuario(actor: SessionActor | null, payload: 
   });
 
   return atualizado;
+}
+
+const MENSAGEM_RECUPERACAO_GENERICA =
+  'Se o e-mail estiver cadastrado e ativo, enviaremos as instruções de recuperação.';
+
+export async function solicitarRecuperacaoSenha(payload: unknown, appBaseUrl: string) {
+  const parsed = recuperarSenhaSchema.safeParse(payload);
+  if (!parsed.success) {
+    throw new ValidationError(parsed.error.issues[0]?.message ?? 'E-mail inválido.');
+  }
+
+  const usuario = await buscarUsuarioPorEmail(parsed.data.email);
+
+  // Anti-enumeração: retorna sucesso genérico se não existir, estiver inativo ou for aluno
+  // (alunos têm redefinição gerenciada por professor/admin, sem fluxo de e-mail próprio).
+  if (!usuario || !usuario.ativo || usuario.role === 'aluno' || !usuario.email || usuario.deletedAt) {
+    return { message: MENSAGEM_RECUPERACAO_GENERICA };
+  }
+
+  const baseLimpa = appBaseUrl.replace(/\/+$/, '');
+  const linkRecuperacao = await gerarLinkRecuperacaoSenha(
+    usuario.email,
+    `${baseLimpa}/redefinir-senha`
+  );
+
+  const mensagem = montarEmailRecuperacaoSenha({
+    to: usuario.email,
+    nome: usuario.nome,
+    linkRecuperacao,
+  });
+
+  await enviarEmail(mensagem);
+
+  await registrarAuditoria({
+    atorId: usuario.id,
+    acao: 'usuario.solicitar_recuperacao_senha',
+    entidade: 'usuarios',
+    entidadeId: usuario.id,
+    metadados: {},
+  });
+
+  return { message: MENSAGEM_RECUPERACAO_GENERICA };
 }
