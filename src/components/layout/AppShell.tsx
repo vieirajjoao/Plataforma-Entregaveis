@@ -15,6 +15,7 @@ export interface AppShellProps {
   actor: SessionActor;
   title: string;
   subtitle?: string;
+  homeHref?: string;
   navItems?: AppShellNavItem[];
   children: ReactNode;
 }
@@ -29,10 +30,11 @@ export function AppShell({
   actor,
   title,
   subtitle,
+  homeHref,
   navItems,
   children,
 }: AppShellProps) {
-  const homeHref = obterRotaInicialPorRole(actor.role);
+  const destinoInicial = homeHref ?? obterRotaInicialPorRole(actor.role);
   const temNavegacao = Boolean(navItems && navItems.length > 0);
 
   return (
@@ -41,8 +43,8 @@ export function AppShell({
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-5">
             <Link
-              href={homeHref}
-              className="truncate text-sm font-semibold tracking-tight text-zinc-900 transition-colors hover:text-zinc-600"
+              href={destinoInicial}
+              className="truncate rounded text-sm font-semibold tracking-tight text-zinc-900 transition-colors hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15"
             >
               Plataforma de Entregáveis
             </Link>

@@ -81,7 +81,7 @@ export function RecuperarSenhaForm() {
             type="email"
             autoComplete="email"
             autoFocus
-            placeholder="nome@escola.edu.br"
+            placeholder="seu@email.edu.br"
             value={email}
             onChange={(event) => {
               setEmail(event.target.value);

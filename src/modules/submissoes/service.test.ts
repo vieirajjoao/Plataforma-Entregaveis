@@ -29,6 +29,7 @@ vi.mock('./repository', () => ({
   inserirAnexo: vi.fn(),
   inserirSubmissao: vi.fn(),
   listarAnexosDaSubmissao: vi.fn(),
+  listarAnexosPorSubmissoes: vi.fn(),
   listarSubmissoesDaAtividade: vi.fn(),
 }));
 
@@ -67,10 +68,13 @@ import {
   deletarAnexoDb,
   inserirAnexo,
   inserirSubmissao,
+  listarAnexosPorSubmissoes,
+  listarSubmissoesDaAtividade,
 } from './repository';
 import {
   enviarOuEditarSubmissao,
   exigirAcessoLeituraAnexo,
+  listarSubmissoesPorAtividade,
   obterUrlDownloadAnexo,
   registrarAnexoNaSubmissao,
   removerAnexoDaSubmissao,
@@ -821,6 +825,63 @@ describe('modules/submissoes/service', () => {
       await expect(exigirAcessoLeituraAnexo(professorExterno, ANEXO_ID)).rejects.toThrow(
         ForbiddenError
       );
+    });
+  });
+
+  describe('listarSubmissoesPorAtividade', () => {
+    it('agrega anexos em lote por submissão e retorna lista vazia quando a submissão não possui anexos', async () => {
+      const docente = criarAtor({ id: PROF_ID, role: 'professor' });
+      const OUTRA_SUBMISSAO_ID = '33333333-3333-4333-8333-333333333334';
+      const agora = new Date();
+
+      const sub1 = {
+        ...criarSubmissaoRow({ id: SUBMISSAO_ID, alunoId: ALUNO_ID }),
+        alunoNome: 'Aluno Um',
+      };
+      const sub2 = {
+        ...criarSubmissaoRow({ id: OUTRA_SUBMISSAO_ID, alunoId: OUTRO_ALUNO_ID }),
+        alunoNome: 'Aluno Dois',
+      };
+
+      const anexoSub1 = {
+        id: ANEXO_ID,
+        submissaoId: SUBMISSAO_ID,
+        nomeOriginal: 'relatorio.pdf',
+        mimeType: 'application/pdf',
+        tamanhoBytes: 4096,
+        createdAt: agora,
+      };
+
+      vi.mocked(buscarAtividadePorId).mockResolvedValue(criarAtividadeRow());
+      vi.mocked(buscarTurmaPorId).mockResolvedValue(criarTurmaRow());
+      vi.mocked(listarSubmissoesDaAtividade).mockResolvedValue([sub1, sub2]);
+      vi.mocked(listarAnexosPorSubmissoes).mockResolvedValue([anexoSub1]);
+
+      const resultado = await listarSubmissoesPorAtividade(docente, ATIVIDADE_ID);
+
+      expect(listarAnexosPorSubmissoes).toHaveBeenCalledTimes(1);
+      expect(listarAnexosPorSubmissoes).toHaveBeenCalledWith([
+        SUBMISSAO_ID,
+        OUTRA_SUBMISSAO_ID,
+      ]);
+      expect(resultado).toEqual([
+        { ...sub1, anexos: [anexoSub1] },
+        { ...sub2, anexos: [] },
+      ]);
+    });
+
+    it('não consulta anexos quando a atividade ainda não possui submissões', async () => {
+      const docente = criarAtor({ id: PROF_ID, role: 'professor' });
+
+      vi.mocked(listarAnexosPorSubmissoes).mockClear();
+      vi.mocked(buscarAtividadePorId).mockResolvedValue(criarAtividadeRow());
+      vi.mocked(buscarTurmaPorId).mockResolvedValue(criarTurmaRow());
+      vi.mocked(listarSubmissoesDaAtividade).mockResolvedValue([]);
+
+      const resultado = await listarSubmissoesPorAtividade(docente, ATIVIDADE_ID);
+
+      expect(resultado).toEqual([]);
+      expect(listarAnexosPorSubmissoes).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,12 +1,12 @@
-import type { Metadata } from "next";
-import { Inter } from "next/font/google";
-import "./globals.css";
+import type { Metadata } from 'next';
+import { Inter } from 'next/font/google';
+import './globals.css';
 
-const inter = Inter({ subsets: ["latin"] });
+const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  title: "Portal TCC",
-  description: "Acompanhamento e entrega de atividades semanais",
+  title: 'Plataforma de Entregáveis',
+  description: 'Gestão de turmas, atividades e entregas escolares com armazenamento privado.',
 };
 
 export default function RootLayout({
@@ -16,7 +16,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="pt-BR">
-      <body className={`${inter.className} antialiased bg-gray-50 text-gray-900`}>
+      <body className={`${inter.className} bg-zinc-50 text-zinc-900 antialiased`}>
         {children}
       </body>
     </html>

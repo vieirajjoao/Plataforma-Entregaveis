@@ -24,6 +24,7 @@ import {
   inserirAnexo,
   inserirSubmissao,
   listarAnexosDaSubmissao,
+  listarAnexosPorSubmissoes,
   listarSubmissoesDaAtividade,
 } from './repository';
 import {
@@ -132,7 +133,30 @@ export async function listarSubmissoesPorAtividade(
   }
 
   await exigirAcessoDocenteTurma(docente, atividade.turmaId);
-  return listarSubmissoesDaAtividade(atividadeId);
+  const listaSubmissoes = await listarSubmissoesDaAtividade(atividadeId);
+
+  if (listaSubmissoes.length === 0) {
+    return [];
+  }
+
+  const todosAnexos = await listarAnexosPorSubmissoes(
+    listaSubmissoes.map((submissao) => submissao.id)
+  );
+
+  const anexosPorSubmissao = new Map<string, typeof todosAnexos>();
+  for (const anexo of todosAnexos) {
+    const lista = anexosPorSubmissao.get(anexo.submissaoId);
+    if (lista) {
+      lista.push(anexo);
+    } else {
+      anexosPorSubmissao.set(anexo.submissaoId, [anexo]);
+    }
+  }
+
+  return listaSubmissoes.map((submissao) => ({
+    ...submissao,
+    anexos: anexosPorSubmissao.get(submissao.id) ?? [],
+  }));
 }
 
 export async function obterMinhaSubmissao(actor: SessionActor | null, atividadeId: string) {
