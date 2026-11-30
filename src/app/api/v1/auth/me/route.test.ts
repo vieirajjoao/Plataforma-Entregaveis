@@ -59,3 +59,5 @@ describe('GET /api/v1/auth/me', () => {
     expect(await response.json()).toEqual({ data: ator });
   });
 });
+
+
