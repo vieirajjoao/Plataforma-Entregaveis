@@ -125,6 +125,7 @@ export async function listarDocentes() {
       email: usuarios.email,
       role: usuarios.role,
       ativo: usuarios.ativo,
+      precisaTrocarSenha: usuarios.precisaTrocarSenha,
       createdAt: usuarios.createdAt,
     })
     .from(usuarios)

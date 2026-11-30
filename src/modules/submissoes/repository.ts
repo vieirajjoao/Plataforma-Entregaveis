@@ -1,6 +1,6 @@
 import { db, exigirRegistro } from '@/src/core/db';
 import { anexos, submissoes, usuarios } from '@/src/core/db/schemas';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 
 
 
@@ -119,6 +119,25 @@ export async function listarAnexosDaSubmissao(submissaoId: string) {
     .select()
     .from(anexos)
     .where(eq(anexos.submissaoId, submissaoId))
+    .orderBy(asc(anexos.createdAt));
+}
+
+export async function listarAnexosPorSubmissoes(submissaoIds: string[]) {
+  if (submissaoIds.length === 0) {
+    return [];
+  }
+
+  return db
+    .select({
+      id: anexos.id,
+      submissaoId: anexos.submissaoId,
+      nomeOriginal: anexos.nomeOriginal,
+      mimeType: anexos.mimeType,
+      tamanhoBytes: anexos.tamanhoBytes,
+      createdAt: anexos.createdAt,
+    })
+    .from(anexos)
+    .where(inArray(anexos.submissaoId, submissaoIds))
     .orderBy(asc(anexos.createdAt));
 }
 
