@@ -628,11 +628,11 @@ export function ProfessoresSection() {
           />
 
           <Input
-            label="E-mail institucional"
+            label="E-mail"
             name="email"
             type="email"
-            placeholder="professor@escola.edu.br"
-            hint="Este e-mail será utilizado pelo professor para entrar na plataforma e recuperar a senha."
+            placeholder="professor@exemplo.com"
+            hint="Usado para entrar na plataforma. A senha temporária será exibida na tela após o cadastro."
             value={emailNovo}
             onChange={(event) => {
               setEmailNovo(event.target.value);

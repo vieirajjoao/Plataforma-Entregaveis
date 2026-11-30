@@ -82,11 +82,6 @@ export async function proxy(request: NextRequest) {
     return supabaseResponse;
   }
 
-  // Regra legada do MVP (mantida até a remoção das telas antigas /dashboard/*)
-  if (!user && pathname.startsWith('/dashboard')) {
-    return redirecionarComCookies(request, '/', supabaseResponse);
-  }
-
   return supabaseResponse;
 }
 

@@ -16,8 +16,8 @@ function criarAtor(overrides: Partial<SessionActor> = {}): SessionActor {
 
 describe('lib/proxy-policy', () => {
   describe('rotaExigeVerificacaoV1', () => {
-    it('retorna false para rotas /api/*, raiz e rotas legadas do MVP', () => {
-      for (const rota of ['/api/v1/turmas', '/api/v1/auth/login', '/', '/dashboard/aluno']) {
+    it('retorna false para rotas /api/*, raiz e rotas públicas fora do escopo protegido', () => {
+      for (const rota of ['/api/v1/turmas', '/api/v1/auth/login', '/', '/redefinir-senha', '/sobre']) {
         expect(rotaExigeVerificacaoV1(rota)).toBe(false);
       }
     });
@@ -38,7 +38,7 @@ describe('lib/proxy-policy', () => {
   });
 
   describe('decidirAcessoRotaV1', () => {
-    it('sempre permite /api/* e rotas públicas/legadas independente do ator', () => {
+    it('sempre permite /api/* e rotas públicas/desconhecidas independente do ator', () => {
       const atores: Array<SessionActor | null> = [
         null,
         criarAtor({ ativo: false }),
@@ -47,7 +47,7 @@ describe('lib/proxy-policy', () => {
       ];
 
       for (const ator of atores) {
-        for (const rota of ['/api/v1/auth/me', '/', '/dashboard/aluno']) {
+        for (const rota of ['/api/v1/auth/me', '/', '/redefinir-senha', '/sobre']) {
           expect(decidirAcessoRotaV1(rota, ator)).toEqual({ tipo: 'permitir' });
         }
       }

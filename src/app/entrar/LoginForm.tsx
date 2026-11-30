@@ -89,7 +89,7 @@ export function LoginForm({ senhaRedefinida = false }: LoginFormProps) {
         type="text"
         autoComplete="username"
         autoFocus
-        placeholder="nome@escola.edu.br ou seu.login"
+        placeholder="seu@email.com ou seu.login"
         hint="Professores e coordenação entram com e-mail; alunos usam o login fornecido pela escola."
         value={identificador}
         onChange={(event) => {

@@ -50,7 +50,7 @@ export function decidirAcessoRotaV1(
     const ehRotaAuthPublica = ROTAS_AUTENTICACAO_V1.some((rota) => casaPrefixo(pathname, rota));
     const regraPainel = PREFIXO_POR_ROLE.find(({ prefixo }) => casaPrefixo(pathname, prefixo));
 
-    // Rotas públicas ou legadas do MVP não são interceptadas pelas regras v1.0.
+    // Rotas públicas ou fora do escopo protegido não são interceptadas.
     if (!ehRotaTrocaSenha && !ehRotaAuthPublica && !regraPainel) {
         return { tipo: 'permitir' };
     }
