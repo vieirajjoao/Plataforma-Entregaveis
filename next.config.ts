@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  allowedDevOrigins: [
+    '*.cloudshell.dev',
+    '3000-cs-610074215867-default.cs-us-east1-pkhd.cloudshell.dev',
+  ],
 };
 
 export default nextConfig;

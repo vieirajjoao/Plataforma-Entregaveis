@@ -33,7 +33,6 @@ export const POST = withApiHandler(async (request) => {
 
   const usuario = await buscarUsuarioPorAuthId(data.user.id);
 
-  // Se a conta não existir no banco de domínio ou estiver inativa, revoga o cookie imediatamente.
   if (!usuario) {
     await supabase.auth.signOut();
     throw new UnauthorizedError('Credenciais inválidas.');
@@ -55,3 +54,7 @@ export const POST = withApiHandler(async (request) => {
 
   return NextResponse.json({ data: actor }, { status: 200 });
 });
+
+
+
+
