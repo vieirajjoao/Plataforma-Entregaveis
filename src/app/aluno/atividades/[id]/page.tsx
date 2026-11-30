@@ -7,6 +7,7 @@ import { obterRotaInicialPorRole } from '@/src/lib/proxy-policy';
 import { obterSessionActor } from '@/src/lib/session';
 import { listarAtividadesDaTurma } from '@/src/modules/atividades/service';
 import { listarMinhasTurmas } from '@/src/modules/matriculas/service';
+import { obterNavItemsAluno } from '../../nav';
 import { AlunoAtividadeWorkspace } from './AlunoAtividadeWorkspace';
 
 export const metadata: Metadata = {
@@ -82,19 +83,27 @@ export default async function AlunoAtividadePage({ params }: AlunoAtividadePageP
         actor={actor}
         title="Atividade indisponível"
         subtitle="Não foi possível localizar a atividade solicitada."
-        navItems={[{ label: 'Minhas turmas', href: '/aluno', active: true }]}
+        navItems={obterNavItemsAluno('feed')}
       >
         <div className="space-y-4">
           <Alert variant="error">
             Esta atividade não existe, ainda não foi publicada ou pertence a uma turma em
             que você não está matriculado.
           </Alert>
-          <Link
-            href="/aluno"
-            className="inline-flex h-9 items-center justify-center rounded-lg border border-zinc-300 bg-white px-3 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-50"
-          >
-            Voltar para Minhas turmas
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/aluno"
+              className="inline-flex h-9 items-center justify-center rounded-lg border border-zinc-300 bg-white px-3 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-50"
+            >
+              Voltar para o Feed
+            </Link>
+            <Link
+              href="/aluno/turmas"
+              className="inline-flex h-9 items-center justify-center rounded-lg border border-zinc-300 bg-white px-3 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-50"
+            >
+              Ver minhas turmas
+            </Link>
+          </div>
         </div>
       </AppShell>
     );
@@ -105,7 +114,7 @@ export default async function AlunoAtividadePage({ params }: AlunoAtividadePageP
       actor={actor}
       title={atividade.titulo}
       subtitle={atividade.turmaNome}
-      navItems={[{ label: 'Minhas turmas', href: '/aluno', active: true }]}
+      navItems={obterNavItemsAluno('feed')}
     >
       <AlunoAtividadeWorkspace atividade={atividade} />
     </AppShell>

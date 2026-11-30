@@ -400,12 +400,17 @@ export function AlunoAtividadeWorkspace({ atividade }: AlunoAtividadeWorkspacePr
           href="/aluno"
           className="text-zinc-500 transition-colors hover:text-zinc-900"
         >
-          Minhas turmas
+          Feed
         </Link>
         <span aria-hidden="true" className="text-zinc-400">
           /
         </span>
-        <span className="text-zinc-600">{atividade.turmaNome}</span>
+        <Link
+          href={`/aluno/turmas/${atividade.turmaId}`}
+          className="text-zinc-500 transition-colors hover:text-zinc-900"
+        >
+          {atividade.turmaNome}
+        </Link>
         <span aria-hidden="true" className="text-zinc-400">
           /
         </span>

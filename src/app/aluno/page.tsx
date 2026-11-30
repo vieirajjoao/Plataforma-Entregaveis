@@ -3,11 +3,12 @@ import { redirect } from 'next/navigation';
 import { AppShell } from '@/src/components/layout/AppShell';
 import { obterRotaInicialPorRole } from '@/src/lib/proxy-policy';
 import { obterSessionActor } from '@/src/lib/session';
-import { AlunoTurmasWorkspace } from './AlunoTurmasWorkspace';
+import { AlunoFeedWorkspace } from './AlunoFeedWorkspace';
+import { obterNavItemsAluno } from './nav';
 
 export const metadata: Metadata = {
-  title: 'Painel do Aluno | Plataforma de Entregáveis',
-  description: 'Acompanhe suas turmas, atividades publicadas e entregas.',
+  title: 'Feed do Aluno | Plataforma de Entregáveis',
+  description: 'Acompanhe as atividades mais recentes das suas turmas.',
 };
 
 export default async function AlunoPage() {
@@ -28,11 +29,11 @@ export default async function AlunoPage() {
   return (
     <AppShell
       actor={actor}
-      title="Minhas turmas"
-      subtitle="Consulte suas atividades publicadas e envie suas entregas."
-      navItems={[{ label: 'Minhas turmas', href: '/aluno', active: true }]}
+      title="Feed de atividades"
+      subtitle="Veja as atividades publicadas recentemente em todas as suas turmas."
+      navItems={obterNavItemsAluno('feed')}
     >
-      <AlunoTurmasWorkspace />
+      <AlunoFeedWorkspace />
     </AppShell>
   );
 }
