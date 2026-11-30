@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient} from '@supabase/supabase-js';
 import { DomainError } from './errors';
 
 const ALFABETO_SENHA = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
@@ -72,4 +72,38 @@ export async function atualizarSenhaAuth(authUserId: string, novaSenha: string):
 export async function deletarContaAuth(authUserId: string): Promise<void> {
   const supabase = getSupabaseAdmin();
   await supabase.auth.admin.deleteUser(authUserId);
+}
+
+
+export const DOMINIO_INTERNO_ALUNO = 'aluno.entregaveis.local'; // ajuste se já houver outra constante no arquivo
+
+export function resolverEmailAutenticacao(identificador: string): string {
+  const normalizado = identificador.trim().toLowerCase();
+  if (normalizado.includes('@')) {
+    return normalizado;
+  }
+  return `${normalizado}@${DOMINIO_INTERNO_ALUNO}`;
+}
+
+export async function gerarLinkRecuperacaoSenha(
+  email: string,
+  redirectTo: string
+): Promise<string> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase.auth.admin.generateLink({
+    type: 'recovery',
+    email,
+    options: { redirectTo },
+  });
+
+  const actionLink = data?.properties?.action_link;
+  if (error || !actionLink) {
+    throw new DomainError(
+      `Falha ao gerar link de recuperação: ${error?.message ?? 'erro desconhecido'}`,
+      'AUTH_PROVIDER_ERROR',
+      502
+    );
+  }
+
+  return actionLink;
 }

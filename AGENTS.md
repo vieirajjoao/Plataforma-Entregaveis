@@ -58,6 +58,7 @@ O agente **NUNCA** deve executar as ações abaixo sem confirmação explícita 
      DATABASE_URL="postgresql://dummy:dummy@localhost:5432/dummy" \
      NEXT_PUBLIC_SUPABASE_URL="[https://dummy.supabase.co](https://dummy.supabase.co)" \
      NEXT_PUBLIC_SUPABASE_ANON_KEY="dummy-anon-key" \
+     NEXT_PUBLIC_APP_URL="http://localhost:3000"
      npm run build
      ```
 - Ao finalizar uma tarefa, apresente um resumo objetivo dos arquivos alterados, decisões tomadas e resultados das validações antes de qualquer `git commit` ou `git push`.

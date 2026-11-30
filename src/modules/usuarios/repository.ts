@@ -24,9 +24,9 @@ export async function buscarUsuarioPorAuthId(authUserId: string) {
 
 export async function buscarUsuarioPorEmail(email: string) {
   const [usuario] = await db
-    .select({ id: usuarios.id })
+    .select()
     .from(usuarios)
-    .where(eq(usuarios.email, email))
+    .where(eq(usuarios.email, email.trim().toLowerCase()))
     .limit(1);
 
   return usuario ?? null;
